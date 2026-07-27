@@ -1,0 +1,6 @@
+google-genai
+line-bot-sdk
+yfinance
+feedparser
+requests
+python-dotenv
