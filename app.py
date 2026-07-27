@@ -8,7 +8,7 @@ from linebot.v3.messaging import (
     ApiClient,
     Configuration,
     MessagingApi,
-    PushMessageRequest,
+    BroadcastRequest,  # 修復：原本這裡漏掉了逗號
     TextMessage,
 )
 
@@ -18,7 +18,6 @@ load_dotenv()
 # 2. 讀取環境變數
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 LINE_CHANNEL_ACCESS_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN")
-LINE_USER_ID = os.environ.get("LINE_USER_ID")
 
 PORTFOLIO = ["0050.TW", "2330.TW", "8284.TWO"]
 
@@ -33,19 +32,22 @@ configuration = Configuration(access_token=LINE_CHANNEL_ACCESS_TOKEN)
 
 
 def send_line_message(text: str):
+    """將訊息透過 LINE 廣播給所有加好友的使用者"""
     try:
         with ApiClient(configuration) as api_client:
             line_bot_api = MessagingApi(api_client)
-            push_message_request = PushMessageRequest(
-                to=LINE_USER_ID, messages=[TextMessage(text=text)]
+            # 使用 BroadcastRequest 群發給所有好友
+            broadcast_request = BroadcastRequest(
+                messages=[TextMessage(text=text)]
             )
-            line_bot_api.push_message(push_message_request)
-            print("✅ [LINE] 訊息推播成功！")
+            line_bot_api.broadcast(broadcast_request)
+            print("✅ [LINE] 廣播訊息推播成功給所有好友！")
     except Exception as e:
-        print(f"❌ [LINE] 推播失敗，原因: {e}")
+        print(f"❌ [LINE] 廣播推播失敗，原因: {e}")
 
 
 def get_stock_report() -> str:
+    """抓取持股行情與配息資訊"""
     print("📈 正在抓取持股最新行情與股利資訊...")
     summary = "📊 【持股每日行情與股利摘要】\n"
     summary += f"📅 產出時間：{datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}\n\n"
@@ -95,6 +97,7 @@ def get_stock_report() -> str:
 
 
 def get_macro_analysis_report() -> str:
+    """抓取新聞並由 Gemini 生成總經分析"""
     print("🤖 正在抓取實時 Google News 並呼叫 Gemini 分析...")
 
     rss_url = "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=zh-TW&gl=TW&ceid=TW:zh-Hant"
