@@ -3,7 +3,7 @@ name: Daily Stock Notification
 on:
   schedule:
     # UTC 時間 00:00 等於台灣時間 (UTC+8) 08:00
-    - cron: '0 0 * * *'
+    - cron: '15 0 * * *'
   workflow_dispatch: # 支援在 GitHub 網頁手動點擊測試
 
 jobs:
@@ -27,5 +27,5 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
-          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          TZ: Asia/Taipei
         run: python app.py

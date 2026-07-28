@@ -50,7 +50,8 @@ def get_stock_report() -> str:
     """抓取持股行情與配息資訊"""
     print("📈 正在抓取持股最新行情與股利資訊...")
     summary = "📊 【持股每日行情與股利摘要】\n"
-    summary += f"📅 產出時間：{datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}\n\n"
+    tw_time = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
+    summary += f"📅 產出時間：{tw_time.strftime('%Y-%m-%d %H:%M')}\n\n"
 
     for symbol in PORTFOLIO:
         try:
