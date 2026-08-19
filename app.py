@@ -1,156 +1,136 @@
-import datetime
 import os
-import feedparser
+import time
+import requests
 import yfinance as yf
-from dotenv import load_dotenv
-from google import genai
-from linebot.v3.messaging import (
-    ApiClient,
-    Configuration,
-    MessagingApi,
-    BroadcastRequest,  # 修復：原本這裡漏掉了逗號
-    TextMessage,
-)
+import google.generativeai as genai
 
-# 1. 優先載入與 app.py 同目錄下的 .env 檔案
-load_dotenv()
+# 1. 設定 Gemini API
+genai.configure(api_key=os.environ.get("GEMINI_API_KEY"))
 
-# 2. 讀取環境變數
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
-LINE_CHANNEL_ACCESS_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN")
+# 2. 定義追蹤標的與中文名稱對照表 (替換 00928 -> 00922)
+TRACKED_ASSETS = {
+    "0050.TW": "元大台灣50",
+    "0056.TW": "元大高股息",
+    "00922.TW": "國泰台灣領袖50",
+    "VOO": "先鋒標普500 ETF (美股)"
+}
 
-PORTFOLIO = ["0050.TW", "2330.TW", "8284.TWO"]
-
-# 除錯防呆檢查
-if not GEMINI_API_KEY:
-    raise ValueError(
-        "❌ 找不到 GEMINI_API_KEY！請檢查 .env 檔案是否放在與 app.py 相同的資料夾中。"
-    )
-
-gemini_client = genai.Client(api_key=GEMINI_API_KEY)
-configuration = Configuration(access_token=LINE_CHANNEL_ACCESS_TOKEN)
-
-
-def send_line_message(text: str):
-    """將訊息透過 LINE 廣播給所有加好友的使用者"""
+def shorten_url(long_url):
+    """將新聞連結轉為 TinyURL 短網址，避免過長或跳轉 400 錯誤"""
+    if not long_url or not long_url.startswith("http"):
+        return long_url
     try:
-        with ApiClient(configuration) as api_client:
-            line_bot_api = MessagingApi(api_client)
-            # 使用 BroadcastRequest 群發給所有好友
-            broadcast_request = BroadcastRequest(
-                messages=[TextMessage(text=text)]
-            )
-            line_bot_api.broadcast(broadcast_request)
-            print("✅ [LINE] 廣播訊息推播成功給所有好友！")
+        api_url = f"https://tinyurl.com/api-create.php?url={requests.utils.quote(long_url)}"
+        res = requests.get(api_url, timeout=5)
+        if res.status_code == 200:
+            return res.text.strip()
     except Exception as e:
-        print(f"❌ [LINE] 廣播推播失敗，原因: {e}")
+        print(f"短網址轉換失敗: {e}")
+    return long_url
 
-
-def get_stock_report() -> str:
-    """抓取持股行情與配息資訊"""
-    print("📈 正在抓取持股最新行情與股利資訊...")
-    summary = "📊 【持股每日行情與股利摘要】\n"
-    tw_time = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
-    summary += f"📅 產出時間：{tw_time.strftime('%Y-%m-%d %H:%M')}\n\n"
-
-    for symbol in PORTFOLIO:
-        try:
-            ticker = yf.Ticker(symbol)
-            hist = ticker.history(period="5d")
-
-            if len(hist) < 2:
-                summary += f"🔹 {symbol}: 暫無交易數據\n\n"
-                continue
-
-            latest_close = hist["Close"].iloc[-1]
-            prev_close = hist["Close"].iloc[-2]
-            change_pct = ((latest_close - prev_close) / prev_close) * 100
-            volume = hist["Volume"].iloc[-1]
-
-            dividends = ticker.dividends
-            div_info = "無歷史配息紀錄"
-            if not dividends.empty:
-                last_div_date = dividends.index[-1]
-                if getattr(last_div_date, "tzinfo", None) is not None:
-                    last_div_date = last_div_date.tz_convert(None)
-
-                div_datetime = getattr(
-                    last_div_date, "to_pydatetime", lambda: last_div_date
-                )()
-                days_diff = (datetime.datetime.now() - div_datetime).days
-                last_val = dividends.iloc[-1]
-                date_str = last_div_date.strftime("%Y-%m-%d")
-
-                if days_diff <= 30:
-                    div_info = f"🚨 近 30 日除息：${last_val} 元 (除息日: {date_str})"
-                else:
-                    div_info = f"最新一次配息：${last_val} 元 (除息日: {date_str})"
-
-            summary += f"🔹 {symbol}\n"
-            summary += f"• 收盤價: ${latest_close:.2f} ({change_pct:+.2f}%)\n"
-            summary += f"• 成交量: {volume:,}\n"
-            summary += f"• 股利資訊: {div_info}\n\n"
-
-        except Exception as e:
-            summary += f"❌ {symbol} 抓取失敗: {e}\n\n"
-
-    return summary
-
-
-def get_macro_analysis_report() -> str:
-    """抓取新聞並由 Gemini 生成總經分析"""
-    print("🤖 正在抓取實時 Google News 並呼叫 Gemini 分析...")
-
-    rss_url = "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=zh-TW&gl=TW&ceid=TW:zh-Hant"
-    feed = feedparser.parse(rss_url)
-
-    news_list = []
-    links_formatted = ""
-
-    for i, entry in enumerate(feed.entries[:5], 1):
-        news_list.append(f"{i}. {entry.title}")
-        links_formatted += f"🔗 {entry.title}\n{entry.link}\n\n"
-
-    news_text = "\n".join(news_list)
-
-    prompt = f"""
-    以下是剛剛抓取到的最新國際與國內財經新聞標題：
-    {news_text}
-
-    請你扮演一位高度專業、客觀中立的財經分析師，根據上述新聞以及當前的全球總體經濟局勢，為我總結一份簡報：
-    1. 【今日核心焦點摘要】（精煉整理 2~3 個核心重點）
-    2. 【對股市 / 債市的客觀影響評估】
+def fetch_market_and_news(assets):
+    """取得標的即時價格、漲跌幅及重點新聞（含短網址）"""
+    market_lines = []
+    news_lines = []
     
-    要求：
-    - 用字簡煉客觀中立，切勿使用誇大詞彙。
-    - 排版清晰，適合在手機 LINE 上閱讀。
+    for ticker, name in assets.items():
+        try:
+            stock = yf.Ticker(ticker)
+            hist = stock.history(period="5d")
+            
+            if not hist.empty:
+                latest = hist.iloc[-1]
+                prev = hist.iloc[-2] if len(hist) > 1 else latest
+                close_price = latest['Close']
+                change = close_price - prev['Close']
+                pct_change = (change / prev['Close']) * 100
+                
+                market_type = "美股" if not ticker.endswith(".TW") else "台股"
+                market_lines.append(
+                    f"• [{market_type}] {name} ({ticker}): {close_price:.2f} ({change:+.2f}, {pct_change:+.2f}%)"
+                )
+            
+            # 抓取該標的最新 1 則重點新聞
+            if hasattr(stock, 'news') and stock.news:
+                top_news = stock.news[0]
+                title = top_news.get('title', '')
+                raw_link = top_news.get('link', '')
+                short_link = shorten_url(raw_link)
+                if title and short_link:
+                    news_lines.append(f"• [{name}] {title}\n  🔗 {short_link}")
+                    
+        except Exception as e:
+            print(f"抓取 {ticker} ({name}) 發生錯誤: {e}")
+            
+    market_str = "\n".join(market_lines)
+    news_str = "\n".join(news_lines) if news_lines else "目前無最新焦點新聞。"
+    return market_str, news_str
+
+def generate_comprehensive_report(market_data, news_data, max_retries=3, delay=5):
     """
+    使用全面且深度的 Prompt，並具備 503 重試機制
+    """
+    prompt = f"""
+你是一位專業的資深量化與總經投資分析師。請根據下方提供的今日追蹤資產最新數據與相關新聞，產出一份結構嚴謹、分析深入且適合投資人快速閱讀的「每日金融與總經市場晨報」。
 
-    try:
-        response = gemini_client.models.generate_content(
-            model="gemini-flash-latest", contents=prompt
-        )
+【今日追蹤標的即時行情】
+{market_data}
 
-        final_report = "🌐 【實時總經新聞與市場分析摘要】\n\n"
-        final_report += response.text.strip() + "\n\n"
-        final_report += "📰 【今日參考新聞來源連結】\n"
-        final_report += links_formatted.strip()
+【即時市場焦點新聞】
+{news_data}
 
-        return final_report
+---
+請依照以下格式與規範生成報告（語氣專業、精準客觀，排版保持條理）：
 
-    except Exception as e:
-        return f"❌ Gemini 總經分析生成失敗，原因: {e}"
+📊 【一、 市場核心脈動速覽】
+- 總結台美股大盤今日整體動能與資金流向（結合美股 VOO 與台股 0050/00922/0056 的表現差異）。
+- 歸納 2 點影響當前盤勢的關鍵總經指標（如利率預期、通膨、科技業資本支出等）。
 
+🎯 【二、 核心標的深度點評】
+請針對以下重點標的分項點評：
+1. **0050 (元大台灣50) & 00922 (國泰台灣領袖50)**：比較市值型與低碳領袖型龍頭股的結構強弱與表現。
+2. **0056 (元大高股息)**：分析高股息族群當前的防禦性與資金吸引力。
+3. **VOO (先鋒標普500)**：從美股巨頭與大盤走勢，評估海外市場對台股的連動影響。
 
-def run_daily_job():
-    print("\n⏰ 開始執行每日股市與新聞簡報推播流程...")
-    stock_msg = get_stock_report()
-    send_line_message(stock_msg)
+⚠️ 【三、 總經風險與配置策略建議】
+- 提示未來 1~2 週內需關注的重大財經事件（例如 FOMC、CPI、科技巨頭財報等）。
+- 給予穩健型與成長型投資人的資產配置與風險管理建議。
+"""
 
-    macro_msg = get_macro_analysis_report()
-    send_line_message(macro_msg)
-    print("🎉 每日推播流程執行完成！\n")
+    model = genai.GenerativeModel("gemini-1.5-flash")
+    
+    for attempt in range(1, max_retries + 1):
+        try:
+            response = model.generate_content(prompt)
+            return response.text
+        except Exception as e:
+            print(f"⚠️ 第 {attempt} 次呼叫 Gemini 失敗: {e}")
+            if attempt < max_retries:
+                time.sleep(delay * attempt)
+            else:
+                return f"❌ Gemini 分析生成失敗（已重試 {max_retries} 次）：{e}"
 
+def main():
+    print("正在抓取行情數據與焦點新聞...")
+    market_data, news_data = fetch_market_and_news(TRACKED_ASSETS)
+    
+    print("正在透過 Gemini 生成全面市場分析...")
+    ai_analysis = generate_comprehensive_report(market_data, news_data)
+    
+    # 組合最終推播訊息
+    final_output = (
+        f"📈 【每日資產與總經晨報】\n\n"
+        f"【標的行情概覽】\n{market_data}\n\n"
+        f"【焦點新聞速報】\n{news_data}\n\n"
+        f"━━━━━━━━━━━━━━━\n"
+        f"{ai_analysis}"
+    )
+    
+    print("\n--- 產出成果 ---\n")
+    print(final_output)
+    
+    # 若有接 LineBot 推播：
+    # send_line_message(final_output)
 
 if __name__ == "__main__":
-    run_daily_job()
+    main()
