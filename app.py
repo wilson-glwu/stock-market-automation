@@ -94,7 +94,8 @@ def generate_comprehensive_report(market_data, news_data, max_retries=3, delay=5
 - 提示未來 1~2 週內需關注的重大財經事件。
 - 給予穩健型與成長型投資人的資產配置與風險管理建議。
 """
-    model = genai.GenerativeModel("gemini-1.5-flash")
+    # 建議寫法（自動對應最新版 Flash 模型）：
+    model = genai.GenerativeModel("gemini-1.5-flash-latest")
     for attempt in range(1, max_retries + 1):
         try:
             response = model.generate_content(prompt)
