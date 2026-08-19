@@ -66,7 +66,7 @@ def fetch_fallback_news():
     return "\n".join(news_lines) if news_lines else "今日無重大即時外電。"
 
 def generate_comprehensive_report(market_data, news_data, max_retries=3):
-    """呼叫 Gemini 生成分析（使用最相容的 gemini-pro 端點）"""
+    """自動適配可用模型的 Gemini 生成函式"""
     prompt = f"""
 你是一位專業的金融分析師。請根據以下今日追蹤行情與財經新聞，生成一份清晰精準的「每日資產與總經晨報」：
 
@@ -81,9 +81,40 @@ def generate_comprehensive_report(market_data, news_data, max_retries=3):
 2. 🎯 核心標的點評（市值型 0050/00922 vs 高股息 0056 的配置建議）
 3. ⚠️ 近期重大總經風險與觀察點
 """
-    # 使用你原本最穩定能跑的 gemini-pro 端點
-    model = genai.GenerativeModel("gemini-pro")
+    # 候選模型清單（依優先順序嘗試）
+    candidate_models = [
+        "gemini-1.5-pro",
+        "gemini-1.5-flash-latest",
+        "gemini-2.0-flash",
+        "gemini-1.5-pro-latest"
+    ]
     
+    # 嘗試從帳號動態抓取支援的模型
+    target_model_name = None
+    try:
+        available_models = [
+            m.name for m in genai.list_models() 
+            if "generateContent" in m.supported_generation_methods
+        ]
+        # 優先尋找 flash 或 pro
+        for cand in candidate_models:
+            for avail in available_models:
+                if cand in avail:
+                    target_model_name = avail
+                    break
+            if target_model_name:
+                break
+        
+        # 若清單比對不到，直接取第一個可用模型
+        if not target_model_name and available_models:
+            target_model_name = available_models[0]
+    except Exception as e:
+        print(f"⚠️ 取得可用模型清單失敗，將使用預設名稱: {e}")
+        target_model_name = "gemini-1.5-pro"
+
+    print(f"🤖 正在使用 Gemini 模型端點: {target_model_name}")
+    model = genai.GenerativeModel(target_model_name)
+
     for attempt in range(1, max_retries + 1):
         try:
             response = model.generate_content(prompt)
