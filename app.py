@@ -90,7 +90,7 @@ def fetch_rss_news():
     return news_titles_str, news_display_str
 
 def generate_macro_analysis(news_titles):
-    """照原本結構生成專業總經新聞解讀"""
+    """使用最新可用模型生成總經文本分析"""
     prompt = f"""
 你是一位專業的金融總經分析師。請根據下方提供的【今日 5 則焦點財經新聞】，產出結構嚴謹、分析深刻的市場評估。
 
@@ -127,16 +127,15 @@ def generate_macro_analysis(news_titles):
 • [分析對公債殖利率、降息/升息預期或避險情緒的影響]
 • [分析市場流動性或資金配置動向]
 """
-
+    # 依序嘗試最新支援的模型名稱
     models_to_try = [
-        "gemini-1.5-flash",
-        "gemini-2.0-flash",
-        "gemini-1.5-pro"
+        "gemini-3.6-flash",
+        "gemini-3.7-flash",
     ]
     
     for model_name in models_to_try:
         try:
-            print(f"🤖 正在使用 Gemini 模型: {model_name}...")
+            print(f"🤖 正在調用模型: {model_name}...")
             model = genai.GenerativeModel(model_name)
             response = model.generate_content(prompt)
             if response and response.text:
@@ -145,7 +144,7 @@ def generate_macro_analysis(news_titles):
             print(f"⚠️ 模型 {model_name} 失敗: {e}")
             time.sleep(1)
             
-    return "❌ Gemini 分析生成失敗，請確認 API 金鑰配額與模型狀態。"
+    return "❌ Gemini 分析生成失敗，請檢查 API 模型權限。"
 
 def send_line_broadcast(message_text):
     """發送 LINE 推播訊息"""
