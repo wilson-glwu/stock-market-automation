@@ -16,7 +16,7 @@ TRACKED_ASSETS = {
     "2330.TW": "台積電",
     "00922.TW": "國泰台灣領袖50",
     "0056.TW": "元大高股息",
-    "VOO": "先鋒標普500 ETF (美股)"
+    "VOO": "先鋒標普500 ETF"
 }
 
 def shorten_url(long_url):
@@ -33,91 +33,119 @@ def shorten_url(long_url):
     return long_url
 
 def fetch_market_data(assets):
-    """依序抓取行情數據"""
-    market_lines = []
+    """
+    抓取行情數據（條列式、含成交量、前後空行）
+    格式範例：
+    🔹 2330.TW 台積電
+    • 收盤價: $1050.00 (+1.45%)
+    • 成交量: 28,450,123
+    """
+    market_blocks = []
+    
     for ticker, name in assets.items():
         try:
             stock = yf.Ticker(ticker)
             hist = stock.history(period="5d")
+            
             if not hist.empty:
                 latest = hist.iloc[-1]
                 prev = hist.iloc[-2] if len(hist) > 1 else latest
+                
                 close_price = latest['Close']
                 change = close_price - prev['Close']
                 pct_change = (change / prev['Close']) * 100
+                volume = int(latest.get('Volume', 0))
                 
-                if ticker.startswith("^"):
-                    market_type = "指數"
-                elif ticker.endswith(".TW"):
-                    market_type = "台股"
-                else:
-                    market_type = "美股"
-                    
-                market_lines.append(
-                    f"• [{market_type}] {name} ({ticker}): {close_price:.2f} ({change:+.2f}, {pct_change:+.2f}%)"
+                vol_str = f"{volume:,}" if volume > 0 else "N/A"
+                
+                block = (
+                    f"🔹 {ticker} {name}\n"
+                    f"• 收盤價: ${close_price:.2f} ({change:+.2f}, {pct_change:+.2f}%)\n"
+                    f"• 成交量: {vol_str}"
                 )
+                market_blocks.append(block)
         except Exception as e:
             print(f"抓取 {ticker} ({name}) 發生錯誤: {e}")
             
-    return "\n".join(market_lines)
+    # 每個標的中間空一行
+    return "\n\n".join(market_blocks)
 
 def fetch_rss_news():
-    """抓取即時焦點財經新聞 RSS（擴充為 5 篇）"""
-    news_lines = []
+    """抓取 5 則焦點新聞並產出乾淨的標題與連結"""
     rss_url = "https://tw.stock.yahoo.com/rss?category=intl-markets"
     feed = feedparser.parse(rss_url)
     
-    # 取前 5 篇最新新聞
+    news_items = []
+    news_lines_for_display = []
+    
     for entry in feed.entries[:5]:
         title = entry.title
         short_link = shorten_url(entry.link)
-        news_lines.append(f"• {title}\n  🔗 {short_link}")
+        news_items.append(title)
+        news_lines_for_display.append(f"• {title}\n  🔗 {short_link}")
         
-    return "\n".join(news_lines) if news_lines else "今日無重大即時外電。"
+    news_titles_str = "\n".join([f"{i+1}. {t}" for i, t in enumerate(news_items)])
+    news_display_str = "\n".join(news_lines_for_display)
+    
+    return news_titles_str, news_display_str
 
-def generate_news_macro_report(news_data):
-    """純粹針對 5 篇新聞進行深度的總經與市場趨勢解讀"""
+def generate_macro_analysis(news_titles):
+    """照原本結構生成專業總經新聞解讀"""
     prompt = f"""
-你是一位專業的資深總體經濟與金融市場分析師。請根據下方擷取的【今日 5 則焦點財經新聞】，產出一份深入、客觀且條理分明的「每日全球總經與市場趨勢晨報」。
+你是一位專業的金融總經分析師。請根據下方提供的【今日 5 則焦點財經新聞】，產出結構嚴謹、分析深刻的市場評估。
 
-【即時焦點新聞】
-{news_data}
+【最新財經焦點新聞清單】
+{news_titles}
 
 ---
-請依照以下格式進行解析（語氣精準專業，排版保持條理）：
+請務必嚴格依照以下格式與語氣生成（不要自行增加其他無關的大標題）：
 
-📊 【一、 全球總經核心脈動】
-- 綜合上述 5 則新聞，歸納出當前市場最關注的 2~3 個核心主題（如：科技/AI 資本支出、利率與貨幣政策、地緣政治或供應鏈變動）。
+🌐 【實時總經新聞與市場分析摘要】
 
-🧭 【二、 股債與產業趨勢影響】
-- 分析這些事件對於整體股票市場（科技權值、大盤走勢）及總體投資氛圍帶來的潛在利多或利空影響。
+【最新財經焦點與市場評估】
 
-⚠️ 【三、 風險觀察與未來焦點】
-- 提示投資人近期需持續追蹤的重大總經指標或潛在市場風險。
+📌 一、 今日核心焦點摘要
+
+1. [核心主題一]：
+[從新聞中提煉的深入摘要分析]
+
+2. [核心主題二]：
+[從新聞中提煉的深入摘要分析]
+
+3. [核心主題三]：
+[從新聞中提煉的深入摘要分析]
+
+---
+
+📊 二、 對股市 / 債市客觀影響評估
+
+【股市影響】
+• [分析大盤、科技權值股或類股輪動的具體影響]
+• [分析資金風險偏好與盤面結構變化]
+
+【債市與資金面影響】
+• [分析對公債殖利率、降息/升息預期或避險情緒的影響]
+• [分析市場流動性或資金配置動向]
 """
 
     models_to_try = [
-        "models/gemini-1.5-flash",
-        "models/gemini-1.5-pro",
-        "models/gemini-2.0-flash",
         "gemini-1.5-flash",
+        "gemini-2.0-flash",
         "gemini-1.5-pro"
     ]
     
-    last_error = ""
     for model_name in models_to_try:
         try:
-            print(f"🤖 嘗試調用模型: {model_name}...")
+            print(f"🤖 正在使用 Gemini 模型: {model_name}...")
             model = genai.GenerativeModel(model_name)
             response = model.generate_content(prompt)
             if response and response.text:
-                return response.text
+                return response.text.strip()
         except Exception as e:
             print(f"⚠️ 模型 {model_name} 失敗: {e}")
-            last_error = str(e)
             time.sleep(1)
             
-    return f"❌ Gemini 總經分析生成失敗：{last_error}"
+    return "❌ Gemini 分析生成失敗，請確認 API 金鑰配額與模型狀態。"
 
 def send_line_broadcast(message_text):
     """發送 LINE 推播訊息"""
@@ -138,24 +166,26 @@ def send_line_broadcast(message_text):
         print(f"❌ LINE 訊息發送失敗: {e}")
 
 def main():
-    print("1. 抓取行情數據（依指定順序）...")
+    print("1. 抓取行情數據（條列排版與成交量）...")
     market_data = fetch_market_data(TRACKED_ASSETS)
     
     print("2. 抓取焦點新聞（5 篇）...")
-    news_data = fetch_rss_news()
+    news_titles, news_display = fetch_rss_news()
     
-    print("3. 生成純新聞總經 AI 深度晨報...")
-    ai_analysis = generate_news_macro_report(news_data)
+    print("3. 生成總經文本分析...")
+    ai_analysis = generate_macro_analysis(news_titles)
     
     final_output = (
-        f"📈 【每日資產與總經晨報】\n\n"
-        f"【標的行情概覽】\n{market_data}\n\n"
-        f"【焦點新聞速報】\n{news_data}\n\n"
+        f"📈 【每日行情概覽】\n\n"
+        f"{market_data}\n\n"
+        f"━━━━━━━━━━━━━━━\n\n"
+        f"{ai_analysis}\n\n"
         f"━━━━━━━━━━━━━━━\n"
-        f"{ai_analysis}"
+        f"📰 【即時焦點新聞連結】\n\n"
+        f"{news_display}"
     )
     
-    print("\n--- 產出成果與推播 ---\n")
+    print("\n--- 產出成果 ---\n")
     print(final_output)
     send_line_broadcast(final_output)
 
