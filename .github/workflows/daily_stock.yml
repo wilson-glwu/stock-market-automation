@@ -1,9 +1,6 @@
 name: Daily Stock Notification
 
 on:
-  schedule:
-    # 台灣時間 13:45 (UTC 05:45)
-    - cron: '37 9 * * 1-5'
   workflow_dispatch:
 
 jobs:
