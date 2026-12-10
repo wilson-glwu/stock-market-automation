@@ -20,6 +20,7 @@ TRACKED_ASSETS = {
     "VOO": "先鋒標普500 ETF"
 }
 
+
 def shorten_url(long_url):
     """轉換為 TinyURL 短網址"""
     if not long_url or not long_url.startswith("http"):
@@ -33,22 +34,42 @@ def shorten_url(long_url):
         pass
     return long_url
 
+
+def get_dividend_for_date(stock, latest_idx, raw_div_val):
+    """
+    取得最新交易日股利：優先使用 history 的 Dividends，若為 0 則從 stock.dividends 比對日期
+    """
+    div = float(raw_div_val) if pd.notna(raw_div_val) else 0.0
+    if div > 0:
+        return div
+
+    try:
+        divs = stock.dividends
+        if divs is not None and not divs.empty:
+            latest_date_str = pd.Timestamp(latest_idx).strftime("%Y-%m-%d")
+            matched = divs[divs.index.strftime("%Y-%m-%d") == latest_date_str]
+            if not matched.empty:
+                return float(matched.iloc[-1])
+    except Exception:
+        pass
+
+    return 0.0
+
+
 def fetch_market_data(assets):
     """
-    抓取行情數據（關閉自動還原股息，對齊台灣券商帳面漲跌）
+    抓取行情數據（關閉自動還原股息，補強股利偵測與除息標註）
     """
     market_blocks = []
 
     for ticker, name in assets.items():
         try:
             stock = yf.Ticker(ticker)
-            # 關閉自動還原股息，取得未還原的真實收盤價
             hist = stock.history(period="5d", auto_adjust=False)
-
-            # 剔除 Close 為空值的無效交易列
             hist = hist.dropna(subset=["Close"])
 
             if not hist.empty:
+                latest_idx = hist.index[-1]
                 latest = hist.iloc[-1]
                 prev = hist.iloc[-2] if len(hist) > 1 else latest
 
@@ -61,14 +82,22 @@ def fetch_market_data(assets):
                 volume = int(raw_vol) if pd.notna(raw_vol) else 0
                 vol_str = f"{volume:,}" if volume > 0 else "N/A"
 
-                raw_div = latest.get("Dividends", 0)
-                div = float(raw_div) if pd.notna(raw_div) else 0.0
-                div_note = f" [除息 ${div:g}]" if div > 0 else ""
+                div = get_dividend_for_date(stock, latest_idx, latest.get("Dividends", 0))
+                if div > 0:
+                    div_note = f" [除息 ${div:g}]"
+                    # 若 Yahoo 已將 prev_close 扣掉股息作為除息參考價，還原前一日實際收盤價供參考
+                    raw_prev_close = prev_close + div
+                    raw_change = close_price - raw_prev_close
+                    raw_pct = (raw_change / raw_prev_close) * 100 if raw_prev_close != 0 else 0.0
+                    ex_div_line = f"\n• 除息參考價推估前收: ${raw_prev_close:.2f} ({raw_change:+.2f}, {raw_pct:+.2f}%)"
+                else:
+                    div_note = ""
+                    ex_div_line = ""
 
                 block = (
                     f"🔹 {ticker} {name}{div_note}\n"
                     f"• 收盤價: ${close_price:.2f} ({change:+.2f}, {pct_change:+.2f}%)\n"
-                    f"• 成交量: {vol_str}"
+                    f"• 成交量: {vol_str}{ex_div_line}"
                 )
                 market_blocks.append(block)
             else:
@@ -78,6 +107,7 @@ def fetch_market_data(assets):
             market_blocks.append(f"🔹 {ticker} {name}\n• 抓取失敗")
 
     return "\n\n".join(market_blocks)
+
 
 def fetch_rss_news():
     """抓取 5 則焦點新聞並產出乾淨的標題與連結"""
@@ -102,6 +132,7 @@ def fetch_rss_news():
     news_display_str = "\n".join(news_lines_for_display)
 
     return news_titles_str, news_display_str
+
 
 def generate_macro_analysis(news_titles):
     """使用可用模型生成總經文本分析"""
@@ -160,6 +191,7 @@ def generate_macro_analysis(news_titles):
 
     return "❌ Gemini 分析生成失敗，請檢查 API 模型權限。"
 
+
 def send_line_broadcast(message_text):
     """發送 LINE 推播訊息"""
     line_token = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN")
@@ -177,6 +209,7 @@ def send_line_broadcast(message_text):
             print("✅ LINE 訊息廣播成功發送！")
     except Exception as e:
         print(f"❌ LINE 訊息發送失敗: {e}")
+
 
 def main():
     print("1. 抓取行情數據（條列排版與成交量）...")
@@ -201,6 +234,7 @@ def main():
     print("\n--- 產出成果 ---\n")
     print(final_output)
     send_line_broadcast(final_output)
+
 
 if __name__ == "__main__":
     main()
