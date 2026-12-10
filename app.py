@@ -34,32 +34,37 @@ def shorten_url(long_url):
 
 def fetch_market_data(assets):
     """
-    抓取行情數據（條列式、含成交量、前後空行）
-    格式範例：
-    🔹 2330.TW 台積電
-    • 收盤價: $1050.00 (+1.45%)
-    • 成交量: 28,450,123
+    抓取行情數據（關閉自動還原股息，對齊台灣券商帳面漲跌）
     """
     market_blocks = []
     
     for ticker, name in assets.items():
         try:
             stock = yf.Ticker(ticker)
-            hist = stock.history(period="5d")
+            # 關鍵修改 1：加入 auto_adjust=False，取得未還原的真實收盤價
+            hist = stock.history(period="5d", auto_adjust=False)
+            
+            # 關鍵修改 2：剔除 Close 為空值的無效交易列
+            hist = hist.dropna(subset=['Close'])
             
             if not hist.empty:
                 latest = hist.iloc[-1]
                 prev = hist.iloc[-2] if len(hist) > 1 else latest
                 
-                close_price = latest['Close']
-                change = close_price - prev['Close']
-                pct_change = (change / prev['Close']) * 100
+                close_price = float(latest['Close'])
+                prev_close = float(prev['Close'])
+                change = close_price - prev_close
+                pct_change = (change / prev_close) * 100
                 volume = int(latest.get('Volume', 0))
                 
                 vol_str = f"{volume:,}" if volume > 0 else "N/A"
                 
+                # 關鍵修改 3：若當天有除息（Dividends > 0），自動加註提醒
+                div = float(latest.get('Dividends', 0))
+                div_note = f" [除息 ${div:g}]" if div > 0 else ""
+                
                 block = (
-                    f"🔹 {ticker} {name}\n"
+                    f"🔹 {ticker} {name}{div_note}\n"
                     f"• 收盤價: ${close_price:.2f} ({change:+.2f}, {pct_change:+.2f}%)\n"
                     f"• 成交量: {vol_str}"
                 )
@@ -67,7 +72,6 @@ def fetch_market_data(assets):
         except Exception as e:
             print(f"抓取 {ticker} ({name}) 發生錯誤: {e}")
             
-    # 每個標的中間空一行
     return "\n\n".join(market_blocks)
 
 def fetch_rss_news():
