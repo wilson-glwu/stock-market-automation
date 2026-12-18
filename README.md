@@ -45,18 +45,4 @@ GitHub Actions 負責建立 Python 執行環境、安裝相關套件及執行主
 
 ## 系統架構
 
-```mermaid
-flowchart TD
-    A["cron-job.org<br/>平日 17:30（UTC+8）"] --> B["GitHub REST API"]
-    B --> C["GitHub Actions"]
-    C --> D["Python - app.py"]
-    D --> E["yfinance<br/>台美股行情"]
-    D --> F["Yahoo 股市 RSS<br/>財經新聞"]
-    F --> G["Gemini API<br/>總經分析"]
-    F --> H["TinyURL<br/>新聞短網址"]
-    E --> I["整合市場資訊"]
-    G --> I
-    H --> I
-    I --> J["LINE Messaging API"]
-    J --> K["LINE 官方帳號好友"]
-```
+![Stock Market Automation 系統架構圖](docs/figures/system_architecture.svg)
