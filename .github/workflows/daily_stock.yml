@@ -1,6 +1,9 @@
 name: Daily Stock Notification
 
 on:
+  schedule:
+    # Taiwan time: Monday-Friday 17:30 (UTC+8)
+    - cron: '30 9 * * 1-5'
   workflow_dispatch:
 
 jobs:
