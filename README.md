@@ -1,4 +1,4 @@
-# Stock AI Agent
+# stock-market-automation
 
 用 Python 整理台美股行情與財經新聞，透過 LINE 官方帳號向好友廣播中文市場摘要。
 
@@ -15,4 +15,3 @@
 
 另附獨立腳本 `backfill_all_stocks.py`，可將台股清單、歷史行情、基本面與籌碼資料寫入 Supabase。每日推播不會執行此腳本。
 
-> AI 分析僅依據新聞標題生成，內容可能有誤，僅供參考。
