@@ -41,8 +41,4 @@
 
 GitHub Actions 負責建立 Python 執行環境、安裝相關套件及執行主程式，最後透過 LINE Messaging API 將市場摘要廣播給官方帳號好友。
 
-整體流程部署於雲端，無須維持本機電腦開機。
-
-## 系統架構
-
-![Stock Market Automation 系統架構圖](docs/figures/system_architecture.svg)
+整體流程部署於雲端。
